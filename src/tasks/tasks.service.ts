@@ -15,15 +15,19 @@ export class TasksService {
     return this.taskModel.create({ userId, ...createTaskDto });
   }
 
-  findAll(userId: string): Promise<TaskDocument[]> {
+  findAll(): Promise<TaskDocument[]> {
+    return this.taskModel.find().select("-__v").sort({ startTime: -1 });
+  }
+
+  findAllByUser(userId: string): Promise<TaskDocument[]> {
     return this.taskModel
-      .find({ _id: userId })
+      .find({ userId })
       .select("-__v")
       .sort({ startTime: -1 });
   }
 
   findById(userId: string, id: string) {
-    const task = this.taskModel.findOne({ _i: id, userId }).select("-__v");
+    const task = this.taskModel.findOne({ _id: id, userId }).select("-__v");
 
     return task ?? notFound();
   }
@@ -38,8 +42,8 @@ export class TasksService {
     return task ?? notFound();
   }
 
-  delete(userId: string, id: string) {
-    const task = this.taskModel.findOneAndUpdate({ _id: id, userId });
+  async delete(userId: string, id: string) {
+    const task = await this.taskModel.findOneAndDelete({ _id: id, userId });
 
     return task ?? notFound();
   }

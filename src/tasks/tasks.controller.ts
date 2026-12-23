@@ -27,8 +27,18 @@ export class TasksController {
   }
 
   @Get()
-  findAll(@CurrentUser() userId: string) {
-    const tasks = this.tasksService.findAll(userId);
+  findAll() {
+    const tasks = this.tasksService.findAll();
+
+    if (!tasks) {
+      throw new NotFoundException("Tasks not found");
+    }
+    return tasks;
+  }
+
+  @Get("me")
+  findAllByUser(@CurrentUser("userId") userId: string) {
+    const tasks = this.tasksService.findAllByUser(userId);
 
     if (!tasks) {
       throw new NotFoundException("Tasks not found");
@@ -37,7 +47,10 @@ export class TasksController {
   }
 
   @Get(":id")
-  async findOne(@CurrentUser() userId: string, @Param("id") id: string) {
+  async findOne(
+    @CurrentUser("userId") userId: string,
+    @Param("id") id: string,
+  ) {
     const task = await this.tasksService.findById(userId, id);
 
     if (!task) {
@@ -49,7 +62,7 @@ export class TasksController {
 
   @Patch(":id")
   async update(
-    @CurrentUser() userId: string,
+    @CurrentUser("userId") userId: string,
     @Param("id") id: string,
     @Body() updateTaskDto: UpdateTaskDto,
   ) {
@@ -57,7 +70,7 @@ export class TasksController {
   }
 
   @Delete(":id")
-  async delete(@CurrentUser() userId: string, @Param("id") id: string) {
+  async delete(@CurrentUser("userId") userId: string, @Param("id") id: string) {
     return await this.tasksService.delete(userId, id);
   }
 }
