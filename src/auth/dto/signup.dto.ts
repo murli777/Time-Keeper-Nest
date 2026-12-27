@@ -15,7 +15,7 @@ export class SignupDto {
   @IsNotEmpty({ message: "Name is required." })
   @Transform(trim)
   @IsString()
-  @MinLength(1)
+  @MinLength(3)
   @MaxLength(25)
   name: string;
 

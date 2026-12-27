@@ -26,7 +26,7 @@ export class TasksService {
       .sort({ startTime: -1 });
   }
 
-  findById(userId: string, id: string) {
+  findById(id: string, userId: string) {
     const task = this.taskModel.findOne({ _id: id, userId }).select("-__v");
 
     return task ?? notFound();

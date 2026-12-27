@@ -14,9 +14,7 @@ export class UsersService {
     email: string;
     password: string;
   }): Promise<UserDocument> {
-    console.log("3 users.create called");
     const document = await this.userModel.create(data);
-    console.log("3b saved", document.id);
     return document;
   }
 

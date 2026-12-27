@@ -29,8 +29,6 @@ export class AuthController {
   @Public()
   @Post("signup")
   signUp(@Body() signupDto: SignupDto) {
-    console.log("1 controller got", signupDto);
-
     return this.authService.signUp(signupDto);
   }
 

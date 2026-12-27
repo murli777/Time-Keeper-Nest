@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
-import { HydratedDocument, Types } from "mongoose";
+import mongoose, { HydratedDocument, Types } from "mongoose";
 
 import { TASK_CATEGORIES, TASK_STATUSES } from "./allowed-values.js";
 import { formatDateTime } from "../utils/format-date.util.js";
@@ -76,7 +76,7 @@ export class Task {
   status: string;
 
   @Prop({
-    type: Types.ObjectId,
+    type: mongoose.Schema.Types.ObjectId,
     ref: "User",
     required: true,
     index: true,

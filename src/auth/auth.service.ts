@@ -23,8 +23,6 @@ export class AuthService {
   }
 
   signToken(user: AuthUser, tokenType: string) {
-    console.log(tokenType);
-
     const signedToken = this.jwtService.signAsync(this.toPayload(user), {
       secret: this.config.getOrThrow<string>(`${tokenType}_TOKEN_SECRET`),
       expiresIn: this.config.getOrThrow<string>(
@@ -65,15 +63,13 @@ export class AuthService {
     const { name, password, email } = dto;
 
     const passwordHash = await bcrypt.hash(password, 10);
-    console.log("2 service hashed");
 
     try {
-      const created = await this.userService.create({
+      await this.userService.create({
         name,
         email,
         password: passwordHash,
       });
-      console.log("4 service got back", created);
     } catch (error: any) {
       if (error?.code === 11000)
         throw new ConflictException("User with email already exists.");

@@ -13,37 +13,70 @@ import { TasksService } from "./tasks.service.js";
 import { CreateTaskDto } from "./dto/createTasks.dto.js";
 import { UpdateTaskDto } from "./dto/updateTask.dto.js";
 import { CurrentUser } from "../auth/decorators/current-user.decorator.js";
+import { TaskDocument } from "./tasks.schema.js";
+import { json } from "express";
 
 @Controller("tasks")
 export class TasksController {
   constructor(private readonly tasksService: TasksService) {}
 
+  private serializeTask(task: TaskDocument) {
+    const {
+      id,
+      title,
+      description,
+      client,
+      category,
+      status,
+      startTime,
+      endTime,
+      startTimeFormatted,
+      endTimeFormatted,
+      timeSpent,
+    } = task;
+
+    return {
+      id,
+      title,
+      description,
+      client,
+      category,
+      status,
+      startTime,
+      endTime,
+      startTimeFormatted,
+      endTimeFormatted,
+      timeSpent,
+    };
+  }
+
   @Post()
   async create(
-    @CurrentUser() userId: string,
+    @CurrentUser("userId") userId: string,
     @Body(new ValidationPipe()) createTaskDto: CreateTaskDto,
   ) {
-    return await this.tasksService.create(userId, createTaskDto);
+    const task = await this.tasksService.create(userId, createTaskDto);
+    return this.serializeTask(task);
   }
 
   @Get()
-  findAll() {
-    const tasks = this.tasksService.findAll();
+  async findAll() {
+    const tasks = await this.tasksService.findAll();
 
-    if (!tasks) {
+    if (!tasks.length) {
       throw new NotFoundException("Tasks not found");
     }
-    return tasks;
+    return tasks.map((task) => this.serializeTask(task));
   }
 
   @Get("me")
-  findAllByUser(@CurrentUser("userId") userId: string) {
-    const tasks = this.tasksService.findAllByUser(userId);
+  async findAllByUser(@CurrentUser("userId") userId: string) {
+    const tasks = await this.tasksService.findAllByUser(userId);
 
-    if (!tasks) {
+    if (!tasks.length) {
       throw new NotFoundException("Tasks not found");
     }
-    return tasks;
+    return tasks.map((task) => this.serializeTask(task));
   }
 
   @Get(":id")
@@ -51,13 +84,17 @@ export class TasksController {
     @CurrentUser("userId") userId: string,
     @Param("id") id: string,
   ) {
-    const task = await this.tasksService.findById(userId, id);
+    console.log(id, userId);
+
+    const task = await this.tasksService.findById(id, userId);
+
+    console.log(JSON.stringify(task));
 
     if (!task) {
       throw new NotFoundException("Task not found");
     }
 
-    return task;
+    return this.serializeTask(task);
   }
 
   @Patch(":id")
@@ -66,11 +103,13 @@ export class TasksController {
     @Param("id") id: string,
     @Body() updateTaskDto: UpdateTaskDto,
   ) {
-    return await this.tasksService.update(userId, id, updateTaskDto);
+    const task = await this.tasksService.update(userId, id, updateTaskDto);
+    return this.serializeTask(task);
   }
 
   @Delete(":id")
   async delete(@CurrentUser("userId") userId: string, @Param("id") id: string) {
-    return await this.tasksService.delete(userId, id);
+    const task = await this.tasksService.delete(userId, id);
+    return this.serializeTask(task);
   }
 }
