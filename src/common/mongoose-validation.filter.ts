@@ -12,7 +12,7 @@ export class MongooseExceptionFilter implements ExceptionFilter {
     const message =
       error instanceof MongooseError.ValidationError
         ? Object.values(error.errors).map((e) => e.message)
-        : [error.message];
+        : [`Invalid value for ${error.path === "_id" ? "id" : error.path}`];
 
     res.status(400).json({ statusCode: 400, error: "Bad Request", message });
   }

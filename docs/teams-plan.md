@@ -1,6 +1,8 @@
 # Plan: teams, rate limiting and other hardening
 
-This is a plan only. No application code has been changed.
+**Update:** the fixes from [security-report.md](security-report.md) are now in the code.
+They cover steps 1, 2, 7 and 8, and the part of step 3 that loads the user on every
+request. Those steps stay here as an explanation. Continue with the rest of step 3.
 
 The code below was tried in a throwaway copy of the project (commit `031984d`)
 against a real MongoDB 8. It compiled, and the tests in step 6 passed. When the
@@ -100,14 +102,14 @@ If you ever have real data when making a change like this, the safe order is:
 
 Do them in order. Finish and test each one, then commit it before starting the next.
 
-- [ ] Step 1: Test setup
-- [ ] Step 2: Close the `GET /tasks` leak
-- [ ] Step 3: Roles, and a fresh user on every request
+- [x] Step 1: Test setup
+- [x] Step 2: Close the `GET /tasks` leak
+- [ ] Step 3: Roles, and a fresh user on every request (the fresh user is done)
 - [ ] Step 4: Teams and members
 - [ ] Step 5: Team-safe tasks
 - [ ] Step 6: Isolation tests
-- [ ] Step 7: Rate limiting
-- [ ] Step 8: Small hardening fixes
+- [x] Step 7: Rate limiting
+- [x] Step 8: Small hardening fixes
 
 ### Step 1: Test setup
 
@@ -157,7 +159,7 @@ import request from "supertest";
 import { AppModule } from "../src/app.module.js";
 import { configureApp } from "../src/app.setup.js";
 
-const PASSWORD = "Passw@rdA";
+const PASSWORD = "a long test password";
 
 export async function startApp() {
   const moduleRef = await Test.createTestingModule({
@@ -198,6 +200,9 @@ export async function signupAndLogin(app: INestApplication, name: string) {
 ```
 
    The helper uses `deleteMany`, not a database drop, so the indexes survive.
+
+   The version in `test/helpers.ts` also returns the refresh cookie, but doesn't clear
+   `teams` yet. Add that line in step 4.
 
 4. Replace the "Hello World" test with one that logs in, and one that checks
    `GET /api/v1/tasks` returns 401 without a token.

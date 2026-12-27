@@ -15,10 +15,6 @@ export class TasksService {
     return this.taskModel.create({ userId, ...createTaskDto });
   }
 
-  findAll(): Promise<TaskDocument[]> {
-    return this.taskModel.find().select("-__v").sort({ startTime: -1 });
-  }
-
   findAllByUser(userId: string): Promise<TaskDocument[]> {
     return this.taskModel
       .find({ userId })
@@ -33,13 +29,12 @@ export class TasksService {
   }
 
   async update(userId: string, id: string, dto: UpdateTaskDto) {
-    const task = await this.taskModel.findOneAndUpdate(
-      { _id: id, userId },
-      { $set: dto },
-      { returnDocument: "after", runValidators: true },
-    );
+    const task = await this.taskModel.findOne({ _id: id, userId });
+    if (!task) return notFound();
 
-    return task ?? notFound();
+    // Loading and then saving lets the schema compare endTime with startTime.
+    task.set(dto);
+    return task.save();
   }
 
   async delete(userId: string, id: string) {

@@ -1,6 +1,38 @@
 # Security report
 
-Reviewed at commit `031984d`. No application code was changed.
+Reviewed at commit `031984d`. File and line numbers below refer to that commit, so
+they show the code **before** the fixes.
+
+## Status of the fixes
+
+Fixed after the review, with tests where practical:
+
+| # | What changed |
+|---|---|
+| 1 | `GET /tasks` returns only your own tasks, until teams are added |
+| 2 | Login and signup allow 10 requests per minute per IP address, other routes 300 |
+| 3 | Every request checks that the user still exists |
+| 4 | The two `console.log` lines are gone |
+| 5 | Each refresh token works once. Every refresh returns a new one |
+| 6 | The app checks its settings at startup and stops if one is wrong |
+| 8 | The cookie uses `sameSite: "lax"`. Logout and refresh are now `POST` |
+| 9 | Login only accepts the email and password from the request body |
+| 10 | Login takes about as long for unknown emails. The signup message is kept on purpose |
+| 11 | Updates check the times again, and `null` is rejected |
+| 12 | Logout ignores a malformed cookie |
+| 14 | `helmet` is on |
+| 15 | Passwords need 12 characters or more, up to 72 bytes, with any characters |
+| 16 | A bad ID gives a simple message |
+| 17 | `npm ci` works, unused `bcrypt` is removed, and `@nestjs/mapped-types` is listed |
+
+Still open:
+
+- **7:** needs no code. Restart the app after every database purge.
+- **13:** pagination can wait until there is more data. The rate limit helps for now.
+- **17, in part:** `@nestjs/mau` is still installed, because the `deploy` script may need
+  it. It is a development tool and causes the one "high" `npm audit` result.
+- **Part B:** these depend on your `.env`, your database and your future host. The
+  startup check now rejects short secrets, but can't tell whether a long one is random.
 
 **How it was checked:** I read all the source code, then ran a separate copy of the
 app against a real MongoDB 8 and sent requests to it. "Tested" means I saw the

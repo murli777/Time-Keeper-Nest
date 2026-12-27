@@ -39,6 +39,22 @@ export class UsersService {
       .exec();
   }
 
+  // Finding and replacing in one step means that if the same token is sent twice
+  // at the same moment, only one request succeeds.
+  async replaceRefreshTokenHash(
+    id: string,
+    oldHash: string,
+    newHash: string,
+  ): Promise<boolean> {
+    const result = await this.userModel
+      .updateOne(
+        { _id: id, refreshTokenHash: oldHash },
+        { $set: { refreshTokenHash: newHash } },
+      )
+      .exec();
+    return result.modifiedCount === 1;
+  }
+
   async clearRefreshTokenByHash(hash: string): Promise<void> {
     await this.userModel
       .updateOne(

@@ -1,5 +1,9 @@
-import { ConflictException, Injectable } from "@nestjs/common";
-import { createHash, timingSafeEqual } from "node:crypto";
+import {
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { JwtService, type JwtSignOptions } from "@nestjs/jwt";
 import { UsersService } from "../users/users.service.js";
 import { ConfigService } from "@nestjs/config";
@@ -12,6 +16,9 @@ export const hashToken = (token: string) =>
 
 @Injectable()
 export class AuthService {
+  // Compared against when an email is unknown. See validateUser.
+  private readonly dummyHash = bcrypt.hashSync(randomUUID(), 10);
+
   constructor(
     private readonly userService: UsersService,
     private readonly jwtService: JwtService,
@@ -28,6 +35,8 @@ export class AuthService {
       expiresIn: this.config.getOrThrow<string>(
         `${tokenType}_TOKEN_LIFETIME`,
       ) as JwtSignOptions["expiresIn"],
+      // A random ID, so two tokens made in the same second are never identical.
+      jwtid: randomUUID(),
     });
 
     return signedToken;
@@ -52,10 +61,13 @@ export class AuthService {
     password: string,
   ): Promise<AuthUser | null> {
     const user = await this.userService.findByEmailWithPassword(email);
-    if (!user) return null;
-    const isValid: boolean = await bcrypt.compare(password, user.password);
 
-    if (!isValid) return null;
+    // Always do the slow comparison. If we skipped it for unknown emails, the
+    // faster answer would reveal which emails have an account.
+    const passwordHash = user ? user.password : this.dummyHash;
+    const isValid: boolean = await bcrypt.compare(password, passwordHash);
+
+    if (!user || !isValid) return null;
     return { userId: user.id, name: user.name, email: user.email };
   }
 
@@ -89,8 +101,24 @@ export class AuthService {
     return { accessToken, refreshToken };
   }
 
-  async logout(refreshToken?: string) {
-    if (refreshToken)
+  // Swaps the refresh token for a new one, so each one works only once.
+  async refresh(user: AuthUser, oldRefreshToken: string) {
+    const accessToken = await this.signToken(user, "ACCESS");
+    const refreshToken = await this.signToken(user, "REFRESH");
+
+    const wasReplaced = await this.userService.replaceRefreshTokenHash(
+      user.userId,
+      hashToken(oldRefreshToken),
+      hashToken(refreshToken),
+    );
+    if (!wasReplaced) throw new UnauthorizedException("Please login again.");
+
+    return { accessToken, refreshToken };
+  }
+
+  // A malformed cookie can arrive as an object, so we check the type first.
+  async logout(refreshToken: unknown) {
+    if (typeof refreshToken === "string")
       await this.userService.clearRefreshTokenByHash(hashToken(refreshToken));
   }
 }
