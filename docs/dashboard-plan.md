@@ -11,25 +11,38 @@ The dashboard reuses its `readableBy` filter, `teamId` and `teamIds`.
 ## 1. What it answers
 
 - Which clients took the most time?
-- How many activities, and how many calls, did each client get?
+- How many calls did each client get?
 - Who spent the most time, and on which clients?
 - For one client: who worked on it, and for how long?
 
+In this plan, a **call** means any task, whatever its category.
+
 ## 2. Decisions
+
+Finished, current and future work are never added together:
+
+| On the dashboard | Which tasks | Main number |
+|---|---|---|
+| **Completed** | status `completed` | hours and calls |
+| **In progress** | status `active` | hours |
+| **Upcoming** | status `pending`, start time in the future | calls |
+| **Overdue** (suggested) | status `pending`, start time has passed | calls |
+
+**Why "Overdue"?** New tasks start as `pending`. If someone logs yesterday's work and
+forgets to change the status, it would be counted as "upcoming", which is wrong. This
+group shows those tasks, so people can correct them.
+
+**In-progress hours are the planned length** (end time minus start time). Every task
+needs an end time when it's created, so the app doesn't know how long someone has really
+worked so far. Label it "planned" on the page.
 
 | Topic | Decision | Reason |
 |---|---|---|
 | Who sees what | The same as tasks: members see their teams, the admin sees everything | You asked for the same scope |
 | Teammates' totals | Members can see each other's hours | They can already see each other's tasks |
-| Which tasks count | Only tasks with status `completed` | A pending task has a planned time, not time spent |
-| "Activity" | Any completed task | |
-| "Call" | A completed task in the `Client Call` category | That category already exists |
+| Order of the lists | Most completed time first | Planned time shouldn't decide who is on top |
 | Which date a task belongs to | Its start time, as a day in India time (`Asia/Kolkata`) | The app already shows times in that zone |
 | Same client, different capitals | `ACME` and `acme` count as one client | See below |
-
-**Status matters here.** New tasks start as `pending`. If people don't mark their tasks
-as completed, their time won't show up. If that doesn't fit how you work, you can
-remove one line in step 2 to count every task.
 
 ### Client names are the weak spot
 
@@ -48,36 +61,42 @@ One new route returns everything the page needs:
 `GET /dashboard?teamId=...&from=2026-01-01&to=2026-01-31`
 
 All three filters are optional. Without dates, it covers all time. `to` includes that
-whole day.
+whole day. The dates apply to every group, so a range that ends today hides upcoming
+calls.
 
-```json
+The answer has this shape. `{...}` stands for the same four groups as in `totals`:
+
+```text
 {
-  "totals": { "minutes": 180, "activities": 3, "calls": 1 },
+  "totals": {
+    "completed":  { "minutes": 225, "calls": 4 },
+    "inProgress": { "minutes": 120, "calls": 1 },
+    "upcoming":   { "minutes": 60,  "calls": 1 },
+    "overdue":    { "minutes": 30,  "calls": 1 }
+  },
   "clients": [
-    {
-      "client": "ACME", "minutes": 150, "activities": 2, "calls": 1,
-      "users": [{ "userId": "...", "name": "Asha", "minutes": 150, "activities": 2, "calls": 1 }]
-    }
+    { "client": "ACME", "time": {...},
+      "users": [ { "userId": "...", "name": "Asha", "time": {...} } ] }
   ],
   "users": [
-    {
-      "userId": "...", "name": "Asha", "minutes": 180, "activities": 3, "calls": 1,
-      "clients": [{ "client": "ACME", "minutes": 150, "activities": 2, "calls": 1 }]
-    }
+    { "userId": "...", "name": "Asha", "time": {...},
+      "clients": [ { "client": "ACME", "time": {...} } ] }
   ]
 }
 ```
 
-Every list is sorted by most time first. So the first client is the one that took the
-most time, and the first name under it is the person who spent the most time on it.
+Every group has both minutes and calls, so the page can choose which to show.
+
+The first client in the list is the one that took the most completed time. The first name
+under it is the person who spent the most time on it.
 
 **The idea in two parts:**
 
-1. **MongoDB does the adding up.** It makes one row for each pair of client and user,
-   such as "ACME + Asha: 150 minutes". This is called an *aggregation*: a list of
-   steps that each pass their result to the next. It means we don't load every task
-   into Node.
-2. **Plain loops build the two lists.** Adding the rows up by client gives one list,
+1. **MongoDB does the adding up.** It makes one row for each mix of client, user and
+   group, such as "ACME + Asha + completed: 150 minutes". This is called an
+   *aggregation*: a list of steps that each pass their result to the next. It means we
+   don't load every task into Node.
+2. **A plain loop builds the two lists.** Adding the rows up by client gives one list,
    and adding them up by user gives the other.
 
 **Why one query, not one per list?** The team filter is then written once for the whole
@@ -142,11 +161,13 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Midnight at the start of the given day, in India time.
 const startOfDay = (date: string) => new Date(`${date}T00:00:00+05:30`);
 
+export type TaskGroup = "completed" | "inProgress" | "upcoming" | "overdue";
+
 export interface TimeRow {
   client: string;
   userId: string;
+  group: TaskGroup;
   minutes: number;
-  activities: number;
   calls: number;
 }
 ```
@@ -154,12 +175,12 @@ export interface TimeRow {
 Then add this method to the class:
 
 ```ts
-// One row for each pair of client and user, from tasks this user may see.
+// One row for each mix of client, user and group, from tasks this user may see.
 async sumTime(
   user: AuthUser,
   filter: { teamId?: string; from?: string; to?: string },
 ): Promise<TimeRow[]> {
-  const conditions: object[] = [{ status: "completed" }];
+  const conditions: object[] = [{}]; // {} = no condition yet
 
   // aggregate() does not turn text into ObjectIds like find() does.
   if (user.role !== "admin") {
@@ -176,6 +197,20 @@ async sumTime(
     conditions.push({ startTime: { $lt: dayAfter } });
   }
 
+  // "If pending and in the future: upcoming. If pending and in the past: overdue."
+  const pendingGroup = {
+    $cond: [{ $gt: ["$startTime", new Date()] }, "upcoming", "overdue"],
+  };
+  const group = {
+    $switch: {
+      branches: [
+        { case: { $eq: ["$status", "completed"] }, then: "completed" },
+        { case: { $eq: ["$status", "active"] }, then: "inProgress" },
+      ],
+      default: pendingGroup,
+    },
+  };
+
   const rows = await this.taskModel.aggregate([
     // 1. Keep only the tasks we want.
     { $match: { $and: conditions } },
@@ -185,24 +220,22 @@ async sumTime(
         _id: {
           client: { $toLower: { $trim: { input: "$client" } } },
           userId: "$userId",
+          group,
         },
         client: { $min: "$client" }, // the spelling to show
         milliseconds: { $sum: { $subtract: ["$endTime", "$startTime"] } },
-        activities: { $sum: 1 },
-        calls: {
-          $sum: { $cond: [{ $eq: ["$category", "Client Call"] }, 1, 0] },
-        },
+        calls: { $sum: 1 },
       },
     },
-    // 3. Use a fixed order, so the same request always gives the same answer.
+    // 3. Use a fixed order, so the same data always gives the same answer.
     { $sort: { _id: 1 } },
   ]);
 
   return rows.map((row) => ({
     client: row.client,
     userId: row._id.userId.toString(),
+    group: row._id.group,
     minutes: Math.round(row.milliseconds / 60000),
-    activities: row.activities,
     calls: row.calls,
   }));
 }
@@ -211,16 +244,15 @@ async sumTime(
 Reading the unfamiliar parts:
 - `$match` works like the filter in `find()`. It comes first, so other teams' tasks are
   gone before anything is added up.
-- `$group` collects tasks with the same `_id`. Here that is client plus user.
+- `$group` collects tasks with the same `_id`. Here that is client, user and group.
 - `"$client"` with a dollar sign means "the value of the `client` field".
 - `$sum: 1` adds 1 per task, so it counts them.
-- `$cond` means "if, then, else": add 1 if the task is a call, otherwise 0.
+- `$switch` tries each `case` in order and uses `default` if none fits.
+- `$cond` means "if, then, else".
 
 The user check does the same job as `readableBy`, but with converted IDs. Keep the two
 next to each other. If you change who can see tasks, change both. The tests in step 4
 catch it if you forget.
-
-To count every task and not just completed ones, start with `conditions = [{}]`.
 
 ### Step 3: The route
 
@@ -240,32 +272,55 @@ findNames(userIds: string[]) {
 // src/dashboard/dashboard.service.ts
 import { Injectable } from "@nestjs/common";
 import type { AuthUser } from "../auth/types/auth.types.js";
-import { TasksService } from "../tasks/tasks.service.js";
+import { TasksService, type TimeRow } from "../tasks/tasks.service.js";
 import { UsersService } from "../users/users.service.js";
 import { DashboardQueryDto } from "./dto/dashboard-query.dto.js";
 
-export interface Totals {
-  minutes: number;
-  activities: number;
-  calls: number;
-}
-export interface ClientTime extends Totals {
+const emptyTime = () => ({
+  completed: { minutes: 0, calls: 0 },
+  inProgress: { minutes: 0, calls: 0 },
+  upcoming: { minutes: 0, calls: 0 },
+  overdue: { minutes: 0, calls: 0 },
+});
+
+export type Time = ReturnType<typeof emptyTime>;
+
+export interface ClientTime {
   client: string;
+  time: Time;
 }
-export interface UserTime extends Totals {
+export interface UserTime {
   userId: string;
   name: string;
+  time: Time;
 }
 
-const noTime = () => ({ minutes: 0, activities: 0, calls: 0 });
-
-function addTo(total: Totals, row: Totals) {
-  total.minutes += row.minutes;
-  total.activities += row.activities;
-  total.calls += row.calls;
+function addRow(time: Time, row: TimeRow) {
+  time[row.group].minutes += row.minutes;
+  time[row.group].calls += row.calls;
 }
 
-const mostTimeFirst = (a: Totals, b: Totals) => b.minutes - a.minutes;
+// Finds a client in the list. If it is not there yet, adds it with zero time.
+function getClient<T extends ClientTime>(list: T[], newClient: T): T {
+  const key = newClient.client.trim().toLowerCase();
+  const found = list.find((item) => item.client.trim().toLowerCase() === key);
+  if (found) return found;
+
+  list.push(newClient);
+  return newClient;
+}
+
+// The same, for users.
+function getUser<T extends UserTime>(list: T[], newUser: T): T {
+  const found = list.find((item) => item.userId === newUser.userId);
+  if (found) return found;
+
+  list.push(newUser);
+  return newUser;
+}
+
+const mostTimeFirst = (a: { time: Time }, b: { time: Time }) =>
+  b.time.completed.minutes - a.time.completed.minutes;
 
 @Injectable()
 export class DashboardService {
@@ -284,46 +339,54 @@ export class DashboardService {
     const names = new Map<string, string>();
     for (const person of people) names.set(person.id, person.name);
 
-    const totals = noTime();
-    const clients = new Map<string, ClientTime & { users: UserTime[] }>();
-    const users = new Map<string, UserTime & { clients: ClientTime[] }>();
+    const totals = emptyTime();
+    const clients: (ClientTime & { users: UserTime[] })[] = [];
+    const users: (UserTime & { clients: ClientTime[] })[] = [];
 
     for (const row of rows) {
-      const { minutes, activities, calls, userId } = row;
+      const { client, userId } = row;
       const name = names.get(userId) ?? "Deleted user";
-      const clientKey = row.client.trim().toLowerCase();
+      addRow(totals, row);
 
-      // The first time we meet a client or user, start them at zero.
-      let client = clients.get(clientKey);
-      if (!client) {
-        client = { client: row.client, ...noTime(), users: [] };
-        clients.set(clientKey, client);
-      }
-      let person = users.get(userId);
-      if (!person) {
-        person = { userId, name, ...noTime(), clients: [] };
-        users.set(userId, person);
-      }
+      // This client's total, then this person's part of it.
+      const clientEntry = getClient(clients, {
+        client,
+        time: emptyTime(),
+        users: [],
+      });
+      addRow(clientEntry.time, row);
+      addRow(
+        getUser(clientEntry.users, { userId, name, time: emptyTime() }).time,
+        row,
+      );
 
-      addTo(totals, row);
-      addTo(client, row);
-      addTo(person, row);
-      client.users.push({ userId, name, minutes, activities, calls });
-      person.clients.push({ client: client.client, minutes, activities, calls });
+      // This person's total, then this client's part of it.
+      const userEntry = getUser(users, {
+        userId,
+        name,
+        time: emptyTime(),
+        clients: [],
+      });
+      addRow(userEntry.time, row);
+      addRow(
+        getClient(userEntry.clients, { client, time: emptyTime() }).time,
+        row,
+      );
     }
 
-    const clientList = [...clients.values()].sort(mostTimeFirst);
-    const userList = [...users.values()].sort(mostTimeFirst);
-    for (const client of clientList) client.users.sort(mostTimeFirst);
-    for (const person of userList) person.clients.sort(mostTimeFirst);
+    clients.sort(mostTimeFirst);
+    users.sort(mostTimeFirst);
+    for (const entry of clients) entry.users.sort(mostTimeFirst);
+    for (const entry of users) entry.clients.sort(mostTimeFirst);
 
-    return { totals, clients: clientList, users: userList };
+    return { totals, clients, users };
   }
 }
 ```
 
-   A `Map` is a list of key and value pairs. `clients.get("acme")` finds the running
-   total for that client, so we can add to it.
+   `<T extends ClientTime>` means "any type that has at least the fields of
+   `ClientTime`". It lets one function work for both the main list, where each client also
+   has `users`, and the smaller lists inside each person.
 
 4. Add the controller and module, then add `DashboardModule` to `AppModule`:
 
@@ -371,14 +434,16 @@ The route needs a login automatically, because of your global `JwtAuthGuard`.
 
 Put these in `test/dashboard.e2e-spec.ts`. The numbers are small enough to check by hand.
 
-| Person | Team | Client | Category | Start (UTC) | Minutes | Status |
+| Person | Team | Client | Start (UTC) | Minutes | Status | Group |
 |---|---|---|---|---|---|---|
-| Asha | 3 | ACME | Client Call | 10 Jan, 10:00 | 60 | completed |
-| Asha | 3 | acme | Planning | 11 Jan, 10:00 | 90 | completed |
-| Asha | 3 | Globex | Other | 31 Jan, 20:00 | 30 | completed |
-| Ravi | 3 | ACME | Client Call | 12 Jan, 10:00 | 45 | completed |
-| Ravi | 3 | ACME | Other | 13 Jan, 10:00 | 500 | pending |
-| Asha | 2 | Secret Co | Client Call | 14 Jan, 10:00 | 200 | completed |
+| Asha | 3 | ACME | 10 Jan 2026, 10:00 | 60 | completed | completed |
+| Asha | 3 | acme | 11 Jan 2026, 10:00 | 90 | completed | completed |
+| Asha | 3 | Globex | 31 Jan 2026, 20:00 | 30 | completed | completed |
+| Ravi | 3 | ACME | 12 Jan 2026, 10:00 | 45 | completed | completed |
+| Ravi | 3 | ACME | 13 Jan 2026, 10:00 | 120 | active | in progress |
+| Ravi | 3 | Globex | 1 Mar 2099, 10:00 | 60 | pending | upcoming |
+| Ravi | 3 | ACME | 15 Jan 2026, 10:00 | 30 | pending | overdue |
+| Asha | 2 | Secret Co | 14 Jan 2026, 10:00 | 200 | completed | completed |
 
 ```ts
 import { INestApplication } from "@nestjs/common";
@@ -414,10 +479,9 @@ async function addTask(
   who: Person,
   teamId: string,
   client: string,
-  category: string,
   startTime: string,
   minutes: number,
-  status = "completed",
+  status: string,
 ) {
   const start = new Date(startTime);
   const end = new Date(start.getTime() + minutes * 60000);
@@ -425,8 +489,8 @@ async function addTask(
     .send({
       teamId,
       client,
-      category,
       status,
+      category: "Other",
       title: "A task",
       description: "some details",
       startTime: start.toISOString(),
@@ -448,31 +512,47 @@ beforeAll(async () => {
   team2 = await createTeam("Team 2", [asha]);
   team3 = await createTeam("Team 3", [asha, ravi]);
 
-  await addTask(asha, team3, "ACME", "Client Call", "2026-01-10T10:00:00Z", 60);
-  await addTask(asha, team3, "acme", "Planning", "2026-01-11T10:00:00Z", 90);
-  await addTask(asha, team3, "Globex", "Other", "2026-01-31T20:00:00Z", 30);
-  await addTask(ravi, team3, "ACME", "Client Call", "2026-01-12T10:00:00Z", 45);
-  await addTask(ravi, team3, "ACME", "Other", "2026-01-13T10:00:00Z", 500, "pending");
-  await addTask(asha, team2, "Secret Co", "Client Call", "2026-01-14T10:00:00Z", 200);
+  await addTask(asha, team3, "ACME", "2026-01-10T10:00:00Z", 60, "completed");
+  await addTask(asha, team3, "acme", "2026-01-11T10:00:00Z", 90, "completed");
+  await addTask(asha, team3, "Globex", "2026-01-31T20:00:00Z", 30, "completed");
+  await addTask(ravi, team3, "ACME", "2026-01-12T10:00:00Z", 45, "completed");
+  await addTask(ravi, team3, "ACME", "2026-01-13T10:00:00Z", 120, "active");
+  await addTask(ravi, team3, "Globex", "2099-03-01T10:00:00Z", 60, "pending");
+  await addTask(ravi, team3, "ACME", "2026-01-15T10:00:00Z", 30, "pending");
+  await addTask(asha, team2, "Secret Co", "2026-01-14T10:00:00Z", 200, "completed");
 });
 
 afterAll(() => app.close());
 
-it("adds up time per client, most time first", async () => {
+it("keeps completed, in-progress, upcoming and overdue apart", async () => {
   const res = await send("get", "/dashboard", ravi).expect(200);
 
-  expect(res.body.totals).toEqual({ minutes: 225, activities: 4, calls: 2 });
-  expect(res.body.clients).toHaveLength(2); // ACME and acme are one client
-  expect(res.body.clients[0]).toMatchObject({
-    client: "ACME",
-    minutes: 195, // 60 + 90 + 45, without the pending 500
-    activities: 3,
-    calls: 2,
+  expect(res.body.totals).toEqual({
+    completed: { minutes: 225, calls: 4 },
+    inProgress: { minutes: 120, calls: 1 },
+    upcoming: { minutes: 60, calls: 1 },
+    overdue: { minutes: 30, calls: 1 },
   });
-  expect(res.body.clients[0].users).toMatchObject([
-    { name: "asha", minutes: 150 },
-    { name: "ravi", minutes: 45 },
+});
+
+it("adds up time per client, most completed time first", async () => {
+  const res = await send("get", "/dashboard", ravi).expect(200);
+  const [first, second] = res.body.clients;
+
+  expect(res.body.clients).toHaveLength(2); // ACME and acme are one client
+  expect(first.client).toBe("ACME");
+  expect(first.time).toEqual({
+    completed: { minutes: 195, calls: 3 }, // 60 + 90 + 45
+    inProgress: { minutes: 120, calls: 1 },
+    upcoming: { minutes: 0, calls: 0 },
+    overdue: { minutes: 30, calls: 1 },
+  });
+  expect(first.users).toMatchObject([
+    { name: "asha", time: { completed: { minutes: 150 } } },
+    { name: "ravi", time: { completed: { minutes: 45 } } },
   ]);
+  expect(second.client).toBe("Globex");
+  expect(second.time.upcoming.calls).toBe(1);
 });
 
 it("adds up time per user, with their clients", async () => {
@@ -481,13 +561,13 @@ it("adds up time per user, with their clients", async () => {
   expect(res.body.users).toMatchObject([
     {
       name: "asha",
-      minutes: 180,
+      time: { completed: { minutes: 180, calls: 3 } },
       clients: [
-        { client: "ACME", minutes: 150 },
-        { client: "Globex", minutes: 30 },
+        { client: "ACME", time: { completed: { minutes: 150 } } },
+        { client: "Globex", time: { completed: { minutes: 30 } } },
       ],
     },
-    { name: "ravi", minutes: 45 },
+    { name: "ravi", time: { completed: { minutes: 45, calls: 1 } } },
   ]);
 });
 
@@ -496,7 +576,7 @@ it("never shows another team's clients or hours", async () => {
   expect(JSON.stringify(all.body)).not.toContain("Secret Co");
 
   const res = await send("get", `/dashboard?teamId=${team2}`, ravi).expect(200);
-  expect(res.body.totals.activities).toBe(0);
+  expect(res.body.totals.completed.calls).toBe(0);
   expect(res.body.clients).toEqual([]);
   expect(res.body.users).toEqual([]);
 });
@@ -504,7 +584,7 @@ it("never shows another team's clients or hours", async () => {
 it("follows the same scope as tasks for everyone else", async () => {
   const minutesFor = async (who: Person, query = "") =>
     (await send("get", `/dashboard${query}`, who).expect(200)).body.totals
-      .minutes;
+      .completed.minutes;
 
   expect(await minutesFor(asha)).toBe(425); // in both teams
   expect(await minutesFor(asha, `?teamId=${team2}`)).toBe(200);
@@ -519,14 +599,14 @@ it("uses India time for dates", async () => {
     "/dashboard?from=2026-01-01&to=2026-01-31",
     ravi,
   ).expect(200);
-  expect(january.body.totals.minutes).toBe(195);
+  expect(january.body.totals.completed.minutes).toBe(195);
 
   const february = await send(
     "get",
     "/dashboard?from=2026-02-01&to=2026-02-01",
     ravi,
   ).expect(200);
-  expect(february.body.totals.minutes).toBe(30);
+  expect(february.body.totals.completed.minutes).toBe(30);
 });
 
 it("rejects bad filters, and needs a login", async () => {
@@ -546,10 +626,19 @@ This repository has no frontend, so this is only a suggested layout. The route a
 returns everything it needs.
 
 1. **Filters at the top:** team, and a date range with shortcuts such as "This month".
-2. **Three numbers:** total hours, activities, calls.
-3. **Time by client:** horizontal bars, longest first. Clicking a client shows who worked
+   End "This month" on the last day of the month, not today, or upcoming calls disappear.
+2. **One box per group:**
+
+```text
+Completed          In progress        Upcoming        Overdue
+3 h 45 min         2 h (planned)      1 call          1 call
+4 calls                                               needs an update
+```
+
+3. **Time by client:** horizontal bars of completed time, longest first. Next to each bar,
+   show in-progress hours and upcoming calls as text. Clicking a client shows who worked
    on it.
-4. **Time by person:** the same kind of bars. Clicking a person shows their clients.
+4. **Time by person:** the same layout. Clicking a person shows their clients.
 
 Horizontal bars suit this better than a pie chart: long names fit, and similar values
 are easier to compare. Show hours and minutes, such as `3 h 15 min`, not `195`.
@@ -563,6 +652,8 @@ With many clients, show the top 10 and a "Show all" button.
 | Caching the results | Not needed | A few thousand tasks add up quickly. The `teamId` + `startTime` index from the teams plan helps. A cache could also show old numbers, or another team's. |
 | Storing totals in the database | Not needed | Totals would have to be corrected after each edit or deletion. Calculating them is always right. |
 | A list of clients per team | Later | Worth it when typos start to split clients. |
+| Split by category (`Planning`, `Client Call`, ...) | Later | It would show what kind of work a client needs. |
+| Real time spent on tasks in progress | Later | Needs a start/stop timer, which is a feature of its own. |
 | Trends by week or month | Later | Useful, but answer the first questions first. |
 | Export to CSV | Later | Easy to add once someone asks for it. |
 | Hiding hours from teammates | Your choice | See the note below. |
