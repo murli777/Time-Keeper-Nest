@@ -21,16 +21,25 @@ In this plan, a **call** means any task, whatever its category.
 
 Finished, current and future work are never added together:
 
-| On the dashboard | Which tasks | Main number |
-|---|---|---|
-| **Completed** | status `completed` | hours and calls |
-| **In progress** | status `active` | hours |
-| **Upcoming** | status `pending`, start time in the future | calls |
-| **Overdue** (suggested) | status `pending`, start time has passed | calls |
+| On the dashboard | Which tasks | Main number | Dot |
+|---|---|---|---|
+| **Completed** | status `completed` | hours and calls | green |
+| **In progress** | status `active` | hours | amber |
+| **Upcoming** | status `pending` | calls | grey |
 
-**Why "Overdue"?** New tasks start as `pending`. If someone logs yesterday's work and
-forgets to change the status, it would be counted as "upcoming", which is wrong. This
-group shows those tasks, so people can correct them.
+**The dot turns red when a task is late,** which means its status is probably out of date:
+
+- it is still `pending`, but its start time has passed, or
+- it is still `active`, but its end time has passed.
+
+This matters because new tasks start as `pending`. If someone logs yesterday's work and
+forgets to change the status, it counts as "upcoming". The red dot points that out.
+
+**Why isn't upcoming red, as in a real traffic light?** Red means "something is wrong",
+and planning future work is normal. If red is rare, people notice it.
+
+**Don't rely on colour alone.** Red and green look alike to many colour-blind people. Always
+put a word next to the dot, such as "2 late".
 
 **In-progress hours are the planned length** (end time minus start time). Every task
 needs an end time when it's created, so the app doesn't know how long someone has really
@@ -64,15 +73,15 @@ All three filters are optional. Without dates, it covers all time. `to` includes
 whole day. The dates apply to every group, so a range that ends today hides upcoming
 calls.
 
-The answer has this shape. `{...}` stands for the same four groups as in `totals`:
+The answer has this shape. `{...}` stands for the same fields as in `totals`:
 
 ```text
 {
   "totals": {
     "completed":  { "minutes": 225, "calls": 4 },
     "inProgress": { "minutes": 120, "calls": 1 },
-    "upcoming":   { "minutes": 60,  "calls": 1 },
-    "overdue":    { "minutes": 30,  "calls": 1 }
+    "upcoming":   { "minutes": 90,  "calls": 2 },
+    "late": 2
   },
   "clients": [
     { "client": "ACME", "time": {...},
@@ -85,7 +94,9 @@ The answer has this shape. `{...}` stands for the same four groups as in `totals
 }
 ```
 
-Every group has both minutes and calls, so the page can choose which to show.
+Every group has both minutes and calls, so the page can choose which to show. `late` is
+the number of late tasks. Those tasks are also counted in their own group, so don't add
+`late` to the other numbers.
 
 The first client in the list is the one that took the most completed time. The first name
 under it is the person who spent the most time on it.
@@ -161,7 +172,7 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000;
 // Midnight at the start of the given day, in India time.
 const startOfDay = (date: string) => new Date(`${date}T00:00:00+05:30`);
 
-export type TaskGroup = "completed" | "inProgress" | "upcoming" | "overdue";
+export type TaskGroup = "completed" | "inProgress" | "upcoming";
 
 export interface TimeRow {
   client: string;
@@ -169,6 +180,7 @@ export interface TimeRow {
   group: TaskGroup;
   minutes: number;
   calls: number;
+  late: number;
 }
 ```
 
@@ -197,19 +209,25 @@ async sumTime(
     conditions.push({ startTime: { $lt: dayAfter } });
   }
 
-  // "If pending and in the future: upcoming. If pending and in the past: overdue."
-  const pendingGroup = {
-    $cond: [{ $gt: ["$startTime", new Date()] }, "upcoming", "overdue"],
-  };
   const group = {
     $switch: {
       branches: [
         { case: { $eq: ["$status", "completed"] }, then: "completed" },
         { case: { $eq: ["$status", "active"] }, then: "inProgress" },
       ],
-      default: pendingGroup,
+      default: "upcoming",
     },
   };
+
+  // Late = should have started, or should have finished, but the status says no.
+  const now = new Date();
+  const shouldHaveStarted = {
+    $and: [{ $eq: ["$status", "pending"] }, { $lt: ["$startTime", now] }],
+  };
+  const shouldHaveFinished = {
+    $and: [{ $eq: ["$status", "active"] }, { $lt: ["$endTime", now] }],
+  };
+  const isLate = { $or: [shouldHaveStarted, shouldHaveFinished] };
 
   const rows = await this.taskModel.aggregate([
     // 1. Keep only the tasks we want.
@@ -225,6 +243,7 @@ async sumTime(
         client: { $min: "$client" }, // the spelling to show
         milliseconds: { $sum: { $subtract: ["$endTime", "$startTime"] } },
         calls: { $sum: 1 },
+        late: { $sum: { $cond: [isLate, 1, 0] } },
       },
     },
     // 3. Use a fixed order, so the same data always gives the same answer.
@@ -237,6 +256,7 @@ async sumTime(
     group: row._id.group,
     minutes: Math.round(row.milliseconds / 60000),
     calls: row.calls,
+    late: row.late,
   }));
 }
 ```
@@ -248,7 +268,7 @@ Reading the unfamiliar parts:
 - `"$client"` with a dollar sign means "the value of the `client` field".
 - `$sum: 1` adds 1 per task, so it counts them.
 - `$switch` tries each `case` in order and uses `default` if none fits.
-- `$cond` means "if, then, else".
+- `$cond` means "if, then, else": add 1 if the task is late, otherwise 0.
 
 The user check does the same job as `readableBy`, but with converted IDs. Keep the two
 next to each other. If you change who can see tasks, change both. The tests in step 4
@@ -280,7 +300,7 @@ const emptyTime = () => ({
   completed: { minutes: 0, calls: 0 },
   inProgress: { minutes: 0, calls: 0 },
   upcoming: { minutes: 0, calls: 0 },
-  overdue: { minutes: 0, calls: 0 },
+  late: 0,
 });
 
 export type Time = ReturnType<typeof emptyTime>;
@@ -298,6 +318,7 @@ export interface UserTime {
 function addRow(time: Time, row: TimeRow) {
   time[row.group].minutes += row.minutes;
   time[row.group].calls += row.calls;
+  time.late += row.late;
 }
 
 // Finds a client in the list. If it is not there yet, adds it with zero time.
@@ -434,16 +455,16 @@ The route needs a login automatically, because of your global `JwtAuthGuard`.
 
 Put these in `test/dashboard.e2e-spec.ts`. The numbers are small enough to check by hand.
 
-| Person | Team | Client | Start (UTC) | Minutes | Status | Group |
+| Person | Team | Client | Start (UTC) | Minutes | Status | Late? |
 |---|---|---|---|---|---|---|
-| Asha | 3 | ACME | 10 Jan 2026, 10:00 | 60 | completed | completed |
-| Asha | 3 | acme | 11 Jan 2026, 10:00 | 90 | completed | completed |
-| Asha | 3 | Globex | 31 Jan 2026, 20:00 | 30 | completed | completed |
-| Ravi | 3 | ACME | 12 Jan 2026, 10:00 | 45 | completed | completed |
-| Ravi | 3 | ACME | 13 Jan 2026, 10:00 | 120 | active | in progress |
-| Ravi | 3 | Globex | 1 Mar 2099, 10:00 | 60 | pending | upcoming |
-| Ravi | 3 | ACME | 15 Jan 2026, 10:00 | 30 | pending | overdue |
-| Asha | 2 | Secret Co | 14 Jan 2026, 10:00 | 200 | completed | completed |
+| Asha | 3 | ACME | 10 Jan 2026, 10:00 | 60 | completed | no |
+| Asha | 3 | acme | 11 Jan 2026, 10:00 | 90 | completed | no |
+| Asha | 3 | Globex | 31 Jan 2026, 20:00 | 30 | completed | no |
+| Ravi | 3 | ACME | 12 Jan 2026, 10:00 | 45 | completed | no |
+| Ravi | 3 | ACME | 13 Jan 2026, 10:00 | 120 | active | yes |
+| Ravi | 3 | Globex | 1 Mar 2099, 10:00 | 60 | pending | no |
+| Ravi | 3 | ACME | 15 Jan 2026, 10:00 | 30 | pending | yes |
+| Asha | 2 | Secret Co | 14 Jan 2026, 10:00 | 200 | completed | no |
 
 ```ts
 import { INestApplication } from "@nestjs/common";
@@ -524,14 +545,14 @@ beforeAll(async () => {
 
 afterAll(() => app.close());
 
-it("keeps completed, in-progress, upcoming and overdue apart", async () => {
+it("keeps the groups apart, and counts late tasks", async () => {
   const res = await send("get", "/dashboard", ravi).expect(200);
 
   expect(res.body.totals).toEqual({
     completed: { minutes: 225, calls: 4 },
     inProgress: { minutes: 120, calls: 1 },
-    upcoming: { minutes: 60, calls: 1 },
-    overdue: { minutes: 30, calls: 1 },
+    upcoming: { minutes: 90, calls: 2 },
+    late: 2, // one pending and one active task whose time has passed
   });
 });
 
@@ -544,8 +565,8 @@ it("adds up time per client, most completed time first", async () => {
   expect(first.time).toEqual({
     completed: { minutes: 195, calls: 3 }, // 60 + 90 + 45
     inProgress: { minutes: 120, calls: 1 },
-    upcoming: { minutes: 0, calls: 0 },
-    overdue: { minutes: 30, calls: 1 },
+    upcoming: { minutes: 30, calls: 1 },
+    late: 2,
   });
   expect(first.users).toMatchObject([
     { name: "asha", time: { completed: { minutes: 150 } } },
@@ -553,6 +574,7 @@ it("adds up time per client, most completed time first", async () => {
   ]);
   expect(second.client).toBe("Globex");
   expect(second.time.upcoming.calls).toBe(1);
+  expect(second.time.late).toBe(0); // it is in the future
 });
 
 it("adds up time per user, with their clients", async () => {
@@ -630,15 +652,18 @@ returns everything it needs.
 2. **One box per group:**
 
 ```text
-Completed          In progress        Upcoming        Overdue
-3 h 45 min         2 h (planned)      1 call          1 call
-4 calls                                               needs an update
+[green] Completed     [amber] In progress     [grey] Upcoming
+3 h 45 min            2 h (planned)           2 calls
+4 calls                                       [red] 2 late
 ```
 
 3. **Time by client:** horizontal bars of completed time, longest first. Next to each bar,
-   show in-progress hours and upcoming calls as text. Clicking a client shows who worked
+   show in-progress hours and upcoming calls as text, and a red dot with "2 late" if
+   `late` is above 0. Clicking a client shows who worked
    on it.
 4. **Time by person:** the same layout. Clicking a person shows their clients.
+5. **Dots in the task list too:** use the same colours next to each task. The page can work
+   them out from `status`, `startTime` and `endTime`, so the tasks API needs no change.
 
 Horizontal bars suit this better than a pie chart: long names fit, and similar values
 are easier to compare. Show hours and minutes, such as `3 h 15 min`, not `195`.
