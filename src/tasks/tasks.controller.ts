@@ -60,9 +60,8 @@ export class TasksController {
   }
 
   @Get()
-  async findAll(@CurrentUser("userId") userId: string) {
-    // Only your own tasks for now. The teams plan adds your teammates' tasks.
-    const tasks = await this.tasksService.findAllByUser(userId);
+  async findAll() {
+    const tasks = await this.tasksService.findAll();
 
     if (!tasks.length) {
       throw new NotFoundException("Tasks not found");

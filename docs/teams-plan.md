@@ -1,8 +1,10 @@
 # Plan: teams, rate limiting and other hardening
 
 **Update:** the fixes from [security-report.md](security-report.md) are now in the code.
-They cover steps 1, 2, 7 and 8, and the part of step 3 that loads the user on every
-request. Those steps stay here as an explanation. Continue with the rest of step 3.
+They cover steps 7 and 8, and the part of step 3 that loads the user on every request.
+Those steps stay here as an explanation. Tests (step 1) are postponed, and step 2 is
+skipped on purpose: `GET /tasks` returns everyone's tasks until step 5. Continue with the
+rest of step 3.
 
 The code below was tried in a throwaway copy of the project (commit `031984d`)
 against a real MongoDB 8. It compiled, and the tests in step 6 passed. When the
@@ -102,8 +104,8 @@ If you ever have real data when making a change like this, the safe order is:
 
 Do them in order. Finish and test each one, then commit it before starting the next.
 
-- [x] Step 1: Test setup
-- [x] Step 2: Close the `GET /tasks` leak
+- [ ] Step 1: Test setup (postponed; `src/app.setup.ts` already exists)
+- [ ] Step 2: Close the `GET /tasks` leak (skipped; step 5 closes it)
 - [ ] Step 3: Roles, and a fresh user on every request (the fresh user is done)
 - [ ] Step 4: Teams and members
 - [ ] Step 5: Team-safe tasks
@@ -200,9 +202,6 @@ export async function signupAndLogin(app: INestApplication, name: string) {
 ```
 
    The helper uses `deleteMany`, not a database drop, so the indexes survive.
-
-   The version in `test/helpers.ts` also returns the refresh cookie, but doesn't clear
-   `teams` yet. Add that line in step 4.
 
 4. Replace the "Hello World" test with one that logs in, and one that checks
    `GET /api/v1/tasks` returns 401 without a token.

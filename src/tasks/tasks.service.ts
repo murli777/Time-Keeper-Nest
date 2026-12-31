@@ -15,6 +15,10 @@ export class TasksService {
     return this.taskModel.create({ userId, ...createTaskDto });
   }
 
+  findAll(): Promise<TaskDocument[]> {
+    return this.taskModel.find().select("-__v").sort({ startTime: -1 });
+  }
+
   findAllByUser(userId: string): Promise<TaskDocument[]> {
     return this.taskModel
       .find({ userId })

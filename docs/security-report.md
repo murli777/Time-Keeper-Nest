@@ -5,11 +5,10 @@ they show the code **before** the fixes.
 
 ## Status of the fixes
 
-Fixed after the review, with tests where practical:
+Fixed after the review:
 
 | # | What changed |
 |---|---|
-| 1 | `GET /tasks` returns only your own tasks, until teams are added |
 | 2 | Login and signup allow 10 requests per minute per IP address, other routes 300 |
 | 3 | Every request checks that the user still exists |
 | 4 | The two `console.log` lines are gone |
@@ -27,6 +26,8 @@ Fixed after the review, with tests where practical:
 
 Still open:
 
+- **1:** kept on purpose. `GET /tasks` returns everyone's tasks until teams are added, and
+  `GET /tasks/me` returns only your own. Add teams before real users can sign up.
 - **7:** needs no code. Restart the app after every database purge.
 - **13:** pagination can wait until there is more data. The rate limit helps for now.
 - **17, in part:** `@nestjs/mau` is still installed, because the `deploy` script may need
