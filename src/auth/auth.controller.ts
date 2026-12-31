@@ -11,13 +11,11 @@ import { JwtRefreshGuard } from "./guards/jwt-refresh.guard.js";
 
 const refreshCookieOptions = (): CookieOptions => ({
   httpOnly: true,
-  // Other websites cannot make the browser send this cookie with a POST.
   sameSite: "lax",
   secure: process.env.NODE_ENV === "production",
   maxAge: 14 * 24 * 60 * 60 * 1000,
 });
 
-// Stricter than the general limit: 10 attempts per minute, per IP address.
 const AUTH_LIMIT = { default: { ttl: 60_000, limit: 10 } };
 
 @Controller("auth")

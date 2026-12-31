@@ -9,7 +9,6 @@ import { JwtStrategy } from "./strategies/jwt.strategy.js";
 import { JwtRefreshStrategy } from "./strategies/jwt-refresh.strategy.js";
 import { APP_GUARD } from "@nestjs/core";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
-import { UsersService } from "../users/users.service.js";
 
 @Module({
   imports: [UsersModule, PassportModule, JwtModule.register({})],

@@ -1,114 +1,180 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Time Keeper backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A REST API for recording work time. Users sign up, log in, and record tasks with a
+client, a category, a start time and an end time. The API works out the time spent.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Built with [NestJS](https://nestjs.com) 12, TypeScript, MongoDB (through Mongoose) and
+Passport.
 
-## Description
+## Getting started
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+You need:
 
-## Project setup
+- Node.js 24 (the version used in development)
+- A running MongoDB server
 
 ```bash
-$ npm install
+npm ci
+cp .env.example .env
 ```
 
-## Compile and run the project
+Fill in the two secrets in `.env` (see [Settings](#settings)), then start the app:
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm run start:dev
 ```
 
-## Run tests
+The API is now at `http://localhost:3000/api/v1`. There is no page at that address
+itself, so a 404 there is normal.
+
+## Settings
+
+The app reads these from `.env` and checks them at startup. If a required one is missing
+or wrong, it stops and says which.
+
+| Name | Required | Description |
+|---|---|---|
+| `MONGODB_URI` | Yes | MongoDB connection string |
+| `ACCESS_TOKEN_SECRET` | Yes | Signs access tokens. At least 32 characters |
+| `REFRESH_TOKEN_SECRET` | Yes | Signs refresh tokens. At least 32 characters, and different from the access secret |
+| `ACCESS_TOKEN_LIFETIME` | Yes | A whole number and a unit (`s`, `m`, `h` or `d`), such as `15m` |
+| `REFRESH_TOKEN_LIFETIME` | Yes | Same format, such as `14d` |
+| `PORT` | No | Defaults to `3000` |
+| `NODE_ENV` | No | Set it to `production` on a host, so the refresh cookie is only sent over HTTPS |
+
+To make a secret, run this once for each:
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
 ```
 
-## Deployment
+The refresh cookie always lasts 14 days. That is set in
+[auth.controller.ts](src/auth/auth.controller.ts), so change it there too if you change
+`REFRESH_TOKEN_LIFETIME`.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## Commands
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+| Command | What it does |
+|---|---|
+| `npm run start:dev` | Start, and restart when a file changes |
+| `npm run start:debug` | Same, with the Node.js debugger on |
+| `npm run build` | Compile to `dist/` |
+| `npm run start:prod` | Run the compiled app. Build first |
+| `npm run lint` | Check the code with oxlint |
+| `npm run format` | Format the code with Prettier |
+| `npm test` | Run unit tests (`*.spec.ts`) |
+| `npm run test:e2e` | Run end-to-end tests (`*.e2e-spec.ts`) |
+
+There are no tests at the moment, so both test commands exit with "No test files found".
+`npm run format` formats `src/` but then reports an error, because there is no `test/` folder.
+
+## API
+
+All paths start with `/api/v1`. Request bodies are JSON.
+
+### Authentication
+
+| Method and path | Needs | Result |
+|---|---|---|
+| `POST /auth/signup` | `name`, `email`, `password` | Creates an account. 409 if the email is taken |
+| `POST /auth/login` | `email`, `password` | Returns `userId` and `accessToken`, and sets the `refreshToken` cookie |
+| `POST /auth/refresh` | `refreshToken` cookie | Returns a new `accessToken` and replaces the cookie |
+| `POST /auth/logout` | `refreshToken` cookie, if any | Cancels the refresh token and clears the cookie |
+
+- Names have 3 to 25 characters. Passwords have at least 12 characters and at most
+  72 bytes.
+- Each refresh token works once. Always keep the cookie from the latest response.
+- Each user has one valid refresh token, so logging in on a second device ends the
+  first device's session once its access token expires.
+- An access token keeps working after logout until it expires.
+
+### Tasks
+
+Every task route needs the header `Authorization: Bearer <accessToken>`.
+
+| Method and path | Result |
+|---|---|
+| `POST /tasks` | Creates a task that belongs to you |
+| `GET /tasks` | **Everyone's** tasks, latest start time first |
+| `GET /tasks/me` | Your own tasks, latest start time first |
+| `GET /tasks/:id` | One of your tasks |
+| `PATCH /tasks/:id` | Changes the fields you send on one of your tasks |
+| `DELETE /tasks/:id` | Deletes one of your tasks and returns it |
+
+`GET /tasks` shows all users' tasks on purpose until teams are added. See
+[the security report](docs/security-report.md).
+
+Both list routes answer 404, not an empty list, when there are no tasks. Another user's
+task ID also gives 404.
+
+| Field | Rules |
+|---|---|
+| `title` | 3 to 100 characters |
+| `description` | 5 to 2500 characters |
+| `client` | 2 to 50 characters |
+| `category` | `Client Call`, `Case Replication`, `Issue R&D`, `Documentation`, `Planning` or `Other` |
+| `startTime` | ISO 8601 date and time |
+| `endTime` | ISO 8601 date and time, after `startTime` |
+| `status` | Optional: `active`, `pending` (default) or `completed` |
+
+Responses contain these fields plus:
+
+- `id`
+- `timeSpent`, in minutes
+- `startTimeFormatted` and `endTimeFormatted`, as `DD/MM/YYYY HH:mm` in India time
+  (`Asia/Kolkata`)
+
+### Example
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+API=http://localhost:3000/api/v1
+
+curl -X POST $API/auth/signup -H 'Content-Type: application/json' \
+  -d '{"name":"Asha","email":"asha@example.com","password":"a long pass phrase"}'
+
+# Copy the accessToken from this response. -c saves the refresh cookie.
+curl -X POST $API/auth/login -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"email":"asha@example.com","password":"a long pass phrase"}'
+
+curl -X POST $API/tasks -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <accessToken>' \
+  -d '{"title":"Weekly call","description":"Discussed open issues","client":"Acme",
+       "category":"Client Call","startTime":"2026-01-05T10:00:00Z",
+       "endTime":"2026-01-05T10:45:00Z"}'
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### Errors and limits
 
-## Observability
+Errors look like `{ "statusCode": 400, "error": "Bad Request", "message": [...] }`.
+`message` is a list for validation errors and usually text otherwise. Some errors, such
+as 401 for a missing token, have no `error` field.
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+Unknown fields in a request body are ignored.
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+Signup and login each allow 10 requests per minute per IP address. Every other route
+allows 300. Above that, the API answers 429.
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+## Project structure
 
-## Resources
+```text
+src/
+  main.ts         Starts the app
+  app.module.ts   Connects the modules, database and rate limit
+  app.setup.ts    URL prefix, security headers, cookies, validation, error filter
+  auth/           Signup, login, tokens and guards
+  tasks/          Task routes, validation and schema
+  users/          User schema and database access (no routes yet)
+  common/         Turns Mongoose errors into 400 responses
+  config/         Checks the settings at startup
+  utils/          Date formatting
+docs/             Plans and security report
+```
 
-Check out a few resources that may come in handy when working with NestJS:
+Every route needs an access token unless it is marked with `@Public()`.
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observer](https://observer.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+## More documentation
 
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- [Security report](docs/security-report.md): known risks and what to do before going
+  online
+- [Teams plan](docs/teams-plan.md): teams and roles (mostly not built yet)
+- [Dashboard plan](docs/dashboard-plan.md): time reports (not built yet)

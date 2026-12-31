@@ -16,7 +16,6 @@ export const hashToken = (token: string) =>
 
 @Injectable()
 export class AuthService {
-  // Compared against when an email is unknown. See validateUser.
   private readonly dummyHash = bcrypt.hashSync(randomUUID(), 10);
 
   constructor(
@@ -35,7 +34,6 @@ export class AuthService {
       expiresIn: this.config.getOrThrow<string>(
         `${tokenType}_TOKEN_LIFETIME`,
       ) as JwtSignOptions["expiresIn"],
-      // A random ID, so two tokens made in the same second are never identical.
       jwtid: randomUUID(),
     });
 
@@ -62,8 +60,6 @@ export class AuthService {
   ): Promise<AuthUser | null> {
     const user = await this.userService.findByEmailWithPassword(email);
 
-    // Always do the slow comparison. If we skipped it for unknown emails, the
-    // faster answer would reveal which emails have an account.
     const passwordHash = user ? user.password : this.dummyHash;
     const isValid: boolean = await bcrypt.compare(password, passwordHash);
 
@@ -101,7 +97,6 @@ export class AuthService {
     return { accessToken, refreshToken };
   }
 
-  // Swaps the refresh token for a new one, so each one works only once.
   async refresh(user: AuthUser, oldRefreshToken: string) {
     const accessToken = await this.signToken(user, "ACCESS");
     const refreshToken = await this.signToken(user, "REFRESH");
@@ -116,7 +111,6 @@ export class AuthService {
     return { accessToken, refreshToken };
   }
 
-  // A malformed cookie can arrive as an object, so we check the type first.
   async logout(refreshToken: unknown) {
     if (typeof refreshToken === "string")
       await this.userService.clearRefreshTokenByHash(hashToken(refreshToken));
