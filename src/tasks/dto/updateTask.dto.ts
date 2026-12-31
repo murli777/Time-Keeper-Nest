@@ -1,4 +1,7 @@
 import { PartialType } from "@nestjs/mapped-types";
 import { CreateTaskDto } from "./createTasks.dto.js";
 
-export class UpdateTaskDto extends PartialType(CreateTaskDto) {}
+// Every field is optional, but skipNullProperties: false means null is rejected.
+export class UpdateTaskDto extends PartialType(CreateTaskDto, {
+  skipNullProperties: false,
+}) {}

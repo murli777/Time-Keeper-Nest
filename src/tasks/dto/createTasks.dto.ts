@@ -2,10 +2,10 @@ import { Transform } from "class-transformer";
 import {
   IsIn,
   IsISO8601,
-  IsOptional,
   IsString,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from "class-validator";
 import { TASK_CATEGORIES, TASK_STATUSES } from "../allowed-values.js";
 
@@ -40,7 +40,8 @@ export class CreateTaskDto {
   @IsISO8601()
   endTime: string;
 
-  @IsOptional()
+  // Optional, but unlike @IsOptional() this does not accept null.
+  @ValidateIf((dto) => dto.status !== undefined)
   @IsIn(TASK_STATUSES)
   status?: string;
 }

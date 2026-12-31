@@ -1,7 +1,7 @@
 import { Transform } from "class-transformer";
 import {
   IsEmail,
-  Matches,
+  IsByteLength,
   IsString,
   MaxLength,
   MinLength,
@@ -24,9 +24,9 @@ export class SignupDto {
   @IsEmail({}, { message: "Please provide a valid email." })
   email: string;
 
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,20}$/, {
-    message:
-      "Password must be 8-20 characters with a lowercase, an uppercase and one of @$!%*?&",
-  })
+  // Length matters more than symbols. bcrypt only uses the first 72 bytes.
+  @IsString()
+  @MinLength(12, { message: "Password must be at least 12 characters." })
+  @IsByteLength(0, 72, { message: "Password is too long (maximum 72 bytes)." })
   password: string;
 }

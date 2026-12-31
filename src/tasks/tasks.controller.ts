@@ -84,11 +84,7 @@ export class TasksController {
     @CurrentUser("userId") userId: string,
     @Param("id") id: string,
   ) {
-    console.log(id, userId);
-
     const task = await this.tasksService.findById(id, userId);
-
-    console.log(JSON.stringify(task));
 
     if (!task) {
       throw new NotFoundException("Task not found");
