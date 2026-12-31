@@ -10,6 +10,7 @@ import { ConfigService } from "@nestjs/config";
 import { SignupDto } from "./dto/signup.dto.js";
 import bcrypt from "bcryptjs";
 import { AuthUser, JwtPayload } from "./types/auth.types.js";
+import { toAuthUser } from "./toAuthUser.js";
 
 export const hashToken = (token: string) =>
   createHash("sha256").update(token).digest("hex");
@@ -49,9 +50,11 @@ export class AuthService {
     if (
       storedToken.length !== cookieToken.length ||
       !timingSafeEqual(storedToken, cookieToken)
-    )
+    ) {
       return null;
-    return { userId: user.id, email: user.email, name: user.name };
+    }
+
+    return toAuthUser(user);
   }
 
   async validateUser(
@@ -64,7 +67,7 @@ export class AuthService {
     const isValid: boolean = await bcrypt.compare(password, passwordHash);
 
     if (!user || !isValid) return null;
-    return { userId: user.id, name: user.name, email: user.email };
+    return toAuthUser(user);
   }
 
   async signUp(dto: SignupDto) {

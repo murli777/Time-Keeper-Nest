@@ -4,6 +4,7 @@ import { PassportStrategy } from "@nestjs/passport";
 import { ExtractJwt, Strategy } from "passport-jwt";
 import { UsersService } from "../../users/users.service.js";
 import type { AuthUser, JwtPayload } from "../types/auth.types.js";
+import { toAuthUser } from "../toAuthUser.js";
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -18,10 +19,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  // The token is valid, but the user may have been deleted since it was made.
   async validate(payload: JwtPayload): Promise<AuthUser> {
     const user = await this.usersService.findById(payload.sub);
     if (!user) throw new UnauthorizedException();
-    return { userId: user.id, name: user.name, email: user.email };
+    return toAuthUser(user);
   }
 }

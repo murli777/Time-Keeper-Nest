@@ -1,5 +1,7 @@
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
-import { HydratedDocument } from "mongoose";
+import mongoose, { HydratedDocument, Types } from "mongoose";
+
+export type UserRole = "sysadmin" | "admin" | "user";
 
 @Schema({
   timestamps: true,
@@ -33,6 +35,20 @@ export class User {
 
   @Prop({ select: false })
   refreshTokenHash?: string;
+
+  @Prop({
+    type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Team" }],
+    default: [],
+    index: true,
+  })
+  teams: Types.ObjectId[];
+
+  @Prop({
+    type: String,
+    enum: ["sysadmin", "admin", "user"],
+    default: "user",
+  })
+  role: UserRole;
 }
 
 export type UserDocument = HydratedDocument<User>;
