@@ -24,7 +24,6 @@ export class SignupDto {
   @IsEmail({}, { message: "Please provide a valid email." })
   email: string;
 
-  // Length matters more than symbols. bcrypt only uses the first 72 bytes.
   @IsString()
   @MinLength(12, { message: "Password must be at least 12 characters." })
   @IsByteLength(0, 72, { message: "Password is too long (maximum 72 bytes)." })

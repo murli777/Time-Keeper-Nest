@@ -18,6 +18,10 @@ export class UsersService {
     return document;
   }
 
+  async findAll(): Promise<UserDocument[]> {
+    return await this.userModel.find().sort({ name: 1 }).exec();
+  }
+
   findById(id: string): Promise<UserDocument | null> {
     return this.userModel.findById(id);
   }
@@ -39,8 +43,6 @@ export class UsersService {
       .exec();
   }
 
-  // Finding and replacing in one step means that if the same token is sent twice
-  // at the same moment, only one request succeeds.
   async replaceRefreshTokenHash(
     id: string,
     oldHash: string,

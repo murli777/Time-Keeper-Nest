@@ -14,7 +14,6 @@ export class LocalAuthGuard extends AuthGuard("local") {
     const hasPassword =
       typeof body?.password === "string" && body.password !== "";
 
-    // Without this check, passport-local would also accept them from the URL.
     if (!hasEmail || !hasPassword)
       throw new UnauthorizedException("Username or password is incorrect.");
 

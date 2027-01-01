@@ -7,6 +7,9 @@ export function toAuthUser(user: UserDocument): AuthUser {
     name: user.name,
     email: user.email,
     role: user.role,
-    teams: user.teams.map((teamId) => teamId.toString()),
+    teamIds: user.memberships.map((m) => m.teamId.toString()),
+    adminTeamIds: user.memberships
+      .filter((team) => team.role === "admin")
+      .map((m) => m.teamId.toString()),
   };
 }

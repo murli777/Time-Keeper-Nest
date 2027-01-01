@@ -1,7 +1,28 @@
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import mongoose, { HydratedDocument, Types } from "mongoose";
 
-export type UserRole = "sysadmin" | "admin" | "user";
+export type UserRole = "sysadmin" | "user";
+export type TeamRole = "admin" | "user";
+
+@Schema({ _id: false })
+export class Membership {
+  @Prop({
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Team",
+    required: true,
+    index: true,
+  })
+  teamId: Types.ObjectId;
+
+  @Prop({
+    type: String,
+    enum: ["admin", "user"],
+    default: "user",
+  })
+  role: TeamRole;
+}
+
+const MembershipSchema = SchemaFactory.createForClass(Membership);
 
 @Schema({
   timestamps: true,
@@ -37,18 +58,17 @@ export class User {
   refreshTokenHash?: string;
 
   @Prop({
-    type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Team" }],
-    default: [],
-    index: true,
-  })
-  teams: Types.ObjectId[];
-
-  @Prop({
     type: String,
-    enum: ["sysadmin", "admin", "user"],
+    enum: ["sysadmin", "user"],
     default: "user",
   })
   role: UserRole;
+
+  @Prop({
+    type: [MembershipSchema],
+    default: [],
+  })
+  memberships: Membership[];
 }
 
 export type UserDocument = HydratedDocument<User>;

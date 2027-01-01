@@ -10,5 +10,6 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
-  teams: string[];
+  teamIds: string[];
+  adminTeamIds: string[];
 }

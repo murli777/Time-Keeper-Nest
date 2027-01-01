@@ -9,6 +9,7 @@ import { JwtStrategy } from "./strategies/jwt.strategy.js";
 import { JwtRefreshStrategy } from "./strategies/jwt-refresh.strategy.js";
 import { APP_GUARD } from "@nestjs/core";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
+import { RoleGuard } from "./guards/role.guard.js";
 
 @Module({
   imports: [UsersModule, PassportModule, JwtModule.register({})],
@@ -19,6 +20,7 @@ import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
     JwtStrategy,
     JwtRefreshStrategy,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RoleGuard },
   ],
 })
 export class AuthModule {}
