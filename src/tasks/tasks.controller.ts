@@ -14,7 +14,6 @@ import { CreateTaskDto } from "./dto/createTasks.dto.js";
 import { UpdateTaskDto } from "./dto/updateTask.dto.js";
 import { CurrentUser } from "../auth/decorators/current-user.decorator.js";
 import { TaskDocument } from "./tasks.schema.js";
-import { json } from "express";
 
 @Controller("tasks")
 export class TasksController {

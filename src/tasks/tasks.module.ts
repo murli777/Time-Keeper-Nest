@@ -11,4 +11,4 @@ import { Task, TaskSchema } from "./tasks.schema.js";
   controllers: [TasksController],
   providers: [TasksService],
 })
-export class TaskssModule {}
+export class TasksModule {}
